@@ -1,23 +1,33 @@
+import os
 from contextlib import suppress
 from typing import Literal, TypedDict
 
 from modernrpc.core import REQUEST_KEY
 
-from config.database_config import get_internal_database_config
+from config.database_config import get_internal_database_config, parse_port
 from db.connection import mathesar_connection
 from db.databases import drop_database_by_name, get_database
-from db.roles import get_role_oid, get_role_privileges, transfer_database_ownership
+from db.roles import (
+    get_role_oid,
+    get_role_privileges,
+    is_role_member_of,
+    transfer_database_ownership,
+    transfer_database_ownership_if_owner,
+)
 from mathesar.models.base import Database
 from mathesar.rpc.utils import connect
 from mathesar.rpc.decorators import mathesar_rpc_method
 
 
-# The port libpq connects to when none is specified.
+# The port libpq connects to when none is specified: the PGPORT
+# environment variable, falling back to the compiled-in default.
 DEFAULT_POSTGRES_PORT = 5432
 
 
 def _effective_port(port):
-    return DEFAULT_POSTGRES_PORT if port is None else port
+    if port is not None:
+        return port
+    return parse_port(os.environ.get("PGPORT")) or DEFAULT_POSTGRES_PORT
 
 
 class DatabaseInfo(TypedDict):
@@ -102,15 +112,16 @@ def delete(*, database_id: int, **kwargs) -> None:
         application_name="mathesar.rpc.databases.base.delete",
     ) as conn:
         # Transferring ownership requires the executing role to be a
-        # superuser, or to own the database, be a member of the new owner
-        # and have CREATEDB. The new owner is the internal role itself,
-        # so membership is given. Reject here, before any change is made,
-        # when the internal role cannot perform the transfer.
+        # superuser, or to own the database and have CREATEDB. Owning
+        # includes being a member of the owner role. Membership in the
+        # new owner is given, since the new owner is the internal role
+        # itself. Reject here, before any change is made, when the
+        # internal role cannot perform the transfer.
         is_superuser, has_createdb = get_role_privileges(conn_info.role, conn)
-        if not (
-            is_superuser
-            or (db_info["owner_oid"] == internal_role_oid and has_createdb)
-        ):
+        owns_database = is_role_member_of(
+            internal_role_oid, db_info["owner_oid"], conn
+        )
+        if not (is_superuser or (owns_database and has_createdb)):
             raise ValueError(
                 "The internal role cannot transfer ownership of the database."
             )
@@ -128,8 +139,11 @@ def delete(*, database_id: int, **kwargs) -> None:
             drop_database_by_name(database.name, conn)
     except Exception:
         # The transfer already committed, so restore the original owner
-        # to leave the database deletable. The restore itself is
-        # best-effort: the original error is what the caller needs.
+        # to leave the database deletable — but only if the database
+        # still belongs to the internal role, so a later ownership
+        # transfer by someone else is not overwritten. The restore
+        # itself is best-effort: the original error is what the caller
+        # needs.
         with suppress(Exception):
             with mathesar_connection(
                 host=conn_info.host,
@@ -140,7 +154,9 @@ def delete(*, database_id: int, **kwargs) -> None:
                 sslmode=conn_info.sslmode,
                 application_name="mathesar.rpc.databases.base.delete",
             ) as conn:
-                transfer_database_ownership(db_info["owner_oid"], conn)
+                transfer_database_ownership_if_owner(
+                    internal_role_oid, db_info["owner_oid"], conn
+                )
         raise
     database.delete()
 
