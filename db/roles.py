@@ -53,6 +53,68 @@ def set_members_to_role(parent_role_oid, members, conn):
     ).fetchone()[0]
 
 
+def get_role_oid(rolename, conn):
+    return conn.execute(
+        "SELECT oid FROM pg_catalog.pg_roles WHERE rolname = %s",
+        (rolename,),
+    ).fetchone()[0]
+
+
+def get_role_privileges(rolename, conn):
+    """
+    Get whether a role is a superuser and has CREATEDB privilege.
+
+    Returns a tuple of (is_superuser, has_createdb).
+    """
+    return conn.execute(
+        "SELECT rolsuper, rolcreatedb FROM pg_catalog.pg_roles"
+        " WHERE rolname = %s",
+        (rolename,),
+    ).fetchone()
+
+
+def is_role_member_of(member_oid, role_oid, conn):
+    """
+    Check whether a role is a member of another role, directly or
+    indirectly. A role is a member of itself.
+    """
+    if member_oid == role_oid:
+        return True
+    return conn.execute(
+        "WITH RECURSIVE members AS ("
+        " SELECT member FROM pg_catalog.pg_auth_members WHERE roleid = %s"
+        " UNION"
+        " SELECT m.member FROM pg_catalog.pg_auth_members m"
+        " JOIN members ON m.roleid = members.member"
+        ")"
+        " SELECT EXISTS (SELECT 1 FROM members WHERE member = %s)",
+        (role_oid, member_oid),
+    ).fetchone()[0]
+
+
+def transfer_database_ownership_if_owner(expected_owner_oid, new_owner_oid, conn):
+    """
+    Transfer ownership of the current database to a new owner, but only
+    if the database is still owned by the expected role.
+
+    The ownership check and the transfer run in one transaction, with
+    the database's catalog row locked, so a concurrent ownership
+    transfer cannot slip in between them.
+
+    Returns True if the ownership was transferred, False otherwise.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT datdba FROM pg_catalog.pg_database"
+            " WHERE datname = pg_catalog.current_database() FOR UPDATE"
+        )
+        current_owner_oid = cur.fetchone()[0]
+        if current_owner_oid != expected_owner_oid:
+            return False
+    transfer_database_ownership(new_owner_oid, conn)
+    return True
+
+
 def transfer_database_ownership(new_owner_oid, conn):
     return db_conn.exec_msar_func(
         conn, 'transfer_database_ownership', new_owner_oid
