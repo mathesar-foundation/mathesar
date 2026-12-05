@@ -15,6 +15,8 @@ export class RelatedRecords {
   readonly help: Locator;
   /** Opens the sort dropdown of these records only. It counts their sort columns. */
   readonly sortButton: Locator;
+  /** Opens the filter dropdown of these records only. It counts their filters. */
+  readonly filterButton: Locator;
   readonly sheet: Sheet;
   readonly recordCount: Locator;
   /** Reads "Loading" instead until the records have loaded, which they do twice on arrival. */
@@ -28,6 +30,7 @@ export class RelatedRecords {
     this.tableLink = this.heading.getByRole('link');
     this.help = this.heading.getByLabel('Help');
     this.sortButton = root.getByRole('button', { name: /^Sort/ });
+    this.filterButton = root.getByRole('button', { name: /^Filter/ });
     this.sheet = new Sheet(page, root.locator('.sheet'));
     this.recordCount = root.locator('.record-count');
     this.refreshButton = root.getByRole('button', { name: 'Refresh' });
