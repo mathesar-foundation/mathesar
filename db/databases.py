@@ -20,6 +20,14 @@ def drop_database(database_oid, conn):
     conn.autocommit = False
 
 
+def drop_database_by_name(database_name, conn):
+    conn.autocommit = True
+    conn.execute(
+        sql.SQL('DROP DATABASE {}').format(sql.Identifier(database_name))
+    )
+    conn.autocommit = False
+
+
 def create_database(database_name, conn, owner=None):
     """Use the given connection to create a database."""
     conn.autocommit = True
