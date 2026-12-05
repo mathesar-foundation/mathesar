@@ -2,7 +2,10 @@ from typing import Literal, TypedDict
 
 from modernrpc.core import REQUEST_KEY
 
-from db.databases import get_database, drop_database
+from config.database_config import get_internal_database_config
+from db.connection import mathesar_connection
+from db.databases import drop_database_by_name, get_database
+from db.roles import get_role_oid, transfer_database_ownership
 from mathesar.models.base import Database
 from mathesar.rpc.utils import connect
 from mathesar.rpc.decorators import mathesar_rpc_method
@@ -53,18 +56,53 @@ def get(*, database_id: int, **kwargs) -> DatabaseInfo:
     return DatabaseInfo.from_dict(db_info)
 
 
-@mathesar_rpc_method(name="databases.delete", auth="login")
-def delete(*, database_oid: int, database_id: int, **kwargs) -> None:
+@mathesar_rpc_method(name="databases.delete")
+def delete(*, database_id: int, **kwargs) -> None:
     """
-    Drop a database from the server.
+    Drop a database from the internal server.
+
+    The database must be on the internal server, and the requesting
+    user must be a collaborator on it with a role that owns it.
+    Ownership is transferred to the internal role before dropping.
 
     Args:
-        database_oid: The OID of the database to delete.
-        database_id: The Django id of the database to connect to.
+        database_id: The Django id of the database to delete.
     """
     user = kwargs.get(REQUEST_KEY).user
+    database = Database.objects.get(id=database_id)
+    conn_info = get_internal_database_config()
+    if (
+        database.server.host != conn_info.host
+        or database.server.port != conn_info.port
+        or database.name == conn_info.dbname
+    ):
+        raise ValueError("Only databases on the internal server can be deleted.")
     with connect(database_id, user) as conn:
-        drop_database(database_oid, conn)
+        db_info = get_database(conn)
+        if not db_info["current_role_owns"]:
+            raise ValueError("The current role does not own the database.")
+        internal_role_oid = get_role_oid(conn_info.role, conn)
+    with mathesar_connection(
+        host=conn_info.host,
+        port=conn_info.port,
+        dbname=database.name,
+        user=conn_info.role,
+        password=conn_info.password,
+        sslmode=conn_info.sslmode,
+        application_name="mathesar.rpc.databases.base.delete",
+    ) as conn:
+        transfer_database_ownership(internal_role_oid, conn)
+    with mathesar_connection(
+        host=conn_info.host,
+        port=conn_info.port,
+        dbname=conn_info.dbname,
+        user=conn_info.role,
+        password=conn_info.password,
+        sslmode=conn_info.sslmode,
+        application_name="mathesar.rpc.databases.base.delete",
+    ) as conn:
+        drop_database_by_name(database.name, conn)
+    database.delete()
 
 
 @mathesar_rpc_method(name="databases.upgrade_sql")
