@@ -172,7 +172,7 @@ METHODS = [
     (
         databases.delete,
         "databases.delete",
-        [user_is_authenticated]
+        [user_is_superuser]
     ),
     (
         databases.upgrade_sql,
