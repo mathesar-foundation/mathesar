@@ -60,6 +60,19 @@ def get_role_oid(rolename, conn):
     ).fetchone()[0]
 
 
+def get_role_privileges(rolename, conn):
+    """
+    Get whether a role is a superuser and has CREATEDB privilege.
+
+    Returns a tuple of (is_superuser, has_createdb).
+    """
+    return conn.execute(
+        "SELECT rolsuper, rolcreatedb FROM pg_catalog.pg_roles"
+        " WHERE rolname = %s",
+        (rolename,),
+    ).fetchone()
+
+
 def transfer_database_ownership(new_owner_oid, conn):
     return db_conn.exec_msar_func(
         conn, 'transfer_database_ownership', new_owner_oid
