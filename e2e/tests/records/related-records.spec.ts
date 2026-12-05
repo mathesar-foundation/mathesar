@@ -238,3 +238,21 @@ test('ten linking records show at a time', async ({
   await expect(books.recordCount).toHaveText('Showing 1–10 of 12');
   await expect(books.sheet.recordRows).toHaveCount(10);
 });
+
+test('the filter dropdown stays inside the viewport', async ({
+  page,
+  library,
+}) => {
+  const recordPage = new RecordPage(page);
+  const books = recordPage.relatedRecords('Books');
+  await recordPage.goto(library.publishers, 2);
+  await expect(books.refreshButton).toBeVisible();
+
+  await books.filterButton.click();
+  await page.getByRole('menuitem').first().click();
+  await expect(page.getByText('Filter records')).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBe(0);
+});
