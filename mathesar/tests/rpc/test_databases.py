@@ -63,6 +63,7 @@ def _internal_config_without_port():
 def _mock_delete_dependencies(
     monkeypatch, database, *, owner_oid=10, owns=True,
     role_privileges=(True, True), drop_error=None, internal_config=None,
+    member_of_owner=None, owner_changed_during_drop=False,
 ):
     """Mock the connections and wrappers `base.delete` uses.
 
@@ -71,9 +72,13 @@ def _mock_delete_dependencies(
     if internal_config is None:
         internal_config = _internal_config
     internal_role_oid = 12345
+    if member_of_owner is None:
+        member_of_owner = owner_oid == internal_role_oid
     transfer_calls = []
     drop_calls = []
     connections = []
+    member_checks = []
+    restore_calls = []
     _mock_user_connection(monkeypatch, database.id)
     monkeypatch.setattr(
         base, 'get_internal_database_config', internal_config
@@ -95,10 +100,24 @@ def _mock_delete_dependencies(
     monkeypatch.setattr(
         base, 'get_role_privileges', lambda rolename, conn: role_privileges
     )
+
+    def mock_is_member_of(member_oid, role_oid, conn):
+        member_checks.append((member_oid, role_oid, conn))
+        return member_of_owner
+
+    monkeypatch.setattr(base, 'is_role_member_of', mock_is_member_of)
     monkeypatch.setattr(
         base,
         'transfer_database_ownership',
         lambda new_owner_oid, conn: transfer_calls.append((new_owner_oid, conn)),
+    )
+
+    def mock_restore(expected_owner_oid, new_owner_oid, conn):
+        restore_calls.append((expected_owner_oid, new_owner_oid, conn))
+        return not owner_changed_during_drop
+
+    monkeypatch.setattr(
+        base, 'transfer_database_ownership_if_owner', mock_restore
     )
 
     def mock_drop(database_name, conn):
@@ -120,6 +139,8 @@ def _mock_delete_dependencies(
         'transfer_calls': transfer_calls,
         'drop_calls': drop_calls,
         'connections': connections,
+        'member_checks': member_checks,
+        'restore_calls': restore_calls,
     }
 
 
@@ -274,8 +295,10 @@ def test_delete_database_restores_ownership_when_drop_fails(rf, monkeypatch):
         base.delete(database_id=database.id, request=request)
 
     assert mocks['transfer_calls'] == [
-        (mocks['internal_role_oid'], 'conn-user_db'),
-        (10, 'conn-user_db'),
+        (mocks['internal_role_oid'], 'conn-user_db')
+    ]
+    assert mocks['restore_calls'] == [
+        (mocks['internal_role_oid'], 10, 'conn-user_db')
     ]
     assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
     assert mocks['connections'][2][0]['dbname'] == 'user_db'
@@ -316,3 +339,112 @@ def test_delete_database_when_internal_role_owns_database(rf, monkeypatch):
     ]
     assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
     assert not Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_rejects_when_pgport_differs_from_internal_port(
+    rf, monkeypatch
+):
+    database = _make_database('user_db', port=None)
+    request = _make_request(rf)
+    monkeypatch.setenv('PGPORT', '5433')
+    mocks = _mock_delete_dependencies(monkeypatch, database)
+
+    with pytest.raises(
+        Exception, match='Only databases on the internal server can be deleted.'
+    ):
+        base.delete(database_id=database.id, request=request)
+
+    assert mocks['transfer_calls'] == []
+    assert mocks['drop_calls'] == []
+    assert Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_with_pgport_matching_internal_port(rf, monkeypatch):
+    database = _make_database('user_db', port=None)
+    request = _make_request(rf)
+    monkeypatch.setenv('PGPORT', '5432')
+    mocks = _mock_delete_dependencies(monkeypatch, database)
+
+    base.delete(database_id=database.id, request=request)
+
+    assert mocks['transfer_calls'] == [
+        (mocks['internal_role_oid'], 'conn-user_db')
+    ]
+    assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
+    assert not Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_with_pgport_and_omitted_ports(rf, monkeypatch):
+    database = _make_database('user_db', port=None)
+    request = _make_request(rf)
+    monkeypatch.setenv('PGPORT', '5433')
+    mocks = _mock_delete_dependencies(
+        monkeypatch, database,
+        internal_config=_internal_config_without_port,
+    )
+
+    base.delete(database_id=database.id, request=request)
+
+    assert mocks['transfer_calls'] == [
+        (mocks['internal_role_oid'], 'conn-user_db')
+    ]
+    assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
+    assert not Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_with_explicit_port_ignores_pgport(rf, monkeypatch):
+    database = _make_database('user_db', port=5432)
+    request = _make_request(rf)
+    monkeypatch.setenv('PGPORT', '5433')
+    mocks = _mock_delete_dependencies(monkeypatch, database)
+
+    base.delete(database_id=database.id, request=request)
+
+    assert mocks['transfer_calls'] == [
+        (mocks['internal_role_oid'], 'conn-user_db')
+    ]
+    assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
+    assert not Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_when_internal_role_inherits_ownership(
+    rf, monkeypatch
+):
+    database = _make_database('user_db')
+    request = _make_request(rf)
+    mocks = _mock_delete_dependencies(
+        monkeypatch, database,
+        role_privileges=(False, True), member_of_owner=True,
+    )
+
+    base.delete(database_id=database.id, request=request)
+
+    assert mocks['member_checks'] == [
+        (mocks['internal_role_oid'], 10, 'conn-user_db')
+    ]
+    assert mocks['transfer_calls'] == [
+        (mocks['internal_role_oid'], 'conn-user_db')
+    ]
+    assert mocks['drop_calls'] == [('user_db', 'conn-mathesar_django')]
+    assert not Database.objects.filter(id=database.id).exists()
+
+
+def test_delete_database_rejects_when_internal_role_not_member_of_owner(
+    rf, monkeypatch
+):
+    database = _make_database('user_db')
+    request = _make_request(rf)
+    mocks = _mock_delete_dependencies(
+        monkeypatch, database,
+        role_privileges=(False, True), member_of_owner=False,
+    )
+
+    with pytest.raises(
+        Exception,
+        match='The internal role cannot transfer ownership of the database.',
+    ):
+        base.delete(database_id=database.id, request=request)
+
+    assert mocks['transfer_calls'] == []
+    assert mocks['drop_calls'] == []
+    assert Database.objects.filter(id=database.id).exists()
