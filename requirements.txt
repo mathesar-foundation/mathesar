@@ -6,7 +6,7 @@ django-allauth[socialaccount]==65.14.1
 django-modern-rpc==1.0.3
 django-fernet-encrypted-fields==0.1.3
 frozendict==2.4.6
-fsspec==2025.7.0
+fsspec==2026.6.0
 gunicorn==23.0.0
 pillow==12.2.0
 psycopg[binary]==3.2.10
