@@ -59,7 +59,7 @@
     "flatpickr": "^4.6.13",
     "iter-tools": "^7.5.3",
     "js-cookie": "^3.0.1",
-    "papaparse": "^5.4.1",
+    "papaparse": "^5.7.1",
     "perfect-scrollbar": "^1.5.5",
     "svelte-i18n": "^4.0.0",
     "tinro": "^0.6.12"
