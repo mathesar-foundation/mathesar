@@ -303,6 +303,35 @@ test('a boolean field is a select of NULL, true and false, whose choice Save sto
   ).toEqual([{ Read: false }]);
 });
 
+test('the calendar hides when its date field scrolls out of view', async ({
+  page,
+  schema,
+  library,
+}) => {
+  const fields = Array.from(
+    { length: 15 },
+    (_, i) => `ADD COLUMN "Note ${i}" text`,
+  );
+  await runSqlInSchema(
+    schema,
+    `ALTER TABLE "Books" ADD COLUMN "Published" date, ${fields.join(', ')}`,
+  );
+  const recordPage = new RecordPage(page);
+  const calendar = new DateTimePicker(page);
+  await openBook(recordPage, library.books, 1, 'Showing 1–2 of 2');
+  const field = recordPage.field('Published');
+  await field.click();
+  await expect(calendar.root).toBeVisible();
+
+  await field.hover();
+  await page.mouse.wheel(0, 700);
+  await expect(field).not.toBeInViewport();
+  await expect(calendar.root).toBeHidden();
+
+  await field.scrollIntoViewIfNeeded();
+  await expect(calendar.root).toBeVisible();
+});
+
 test('a date field opens a calendar of its month, whose picked day Save stores', async ({
   page,
   schema,
