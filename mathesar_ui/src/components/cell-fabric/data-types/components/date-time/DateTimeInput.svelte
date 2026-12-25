@@ -97,7 +97,7 @@
 />
 
 <AttachableDropdown
-  class="retain-active-cell no-max-height"
+  class="retain-active-cell no-max-height date-time-dropdown"
   trigger={element}
   bind:isOpen
   on:close={onDropdownClose}
@@ -122,3 +122,9 @@
     }}
   />
 </AttachableDropdown>
+
+<style lang="scss">
+  :global(.date-time-dropdown[data-popper-reference-hidden]) {
+    visibility: hidden;
+  }
+</style>

@@ -26,6 +26,8 @@ Each Mathesar data type is described in more detail below.
 
 ### Date
 
+In a record, click a date field to open its calendar. If you scroll the field out of view, the calendar hides until you scroll back to the field.
+
 - **PostgreSQL types**
     - [`date`](https://www.postgresql.org/docs/current/datatype-datetime.html)
 - **Formatting** options _(stored as [metadata](./databases.md#metadata))_
