@@ -69,8 +69,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
 
-  # The images are built once and handed to the shards as an artifact of the
-  # run, which a re-run of a failed shard also uses.
   e2e_build:
     name: Build images for end-to-end tests
     runs-on: ubuntu-latest
