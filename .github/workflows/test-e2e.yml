@@ -82,6 +82,8 @@ jobs:
       - name: Build the images
         run: $COMPOSE --profile e2e build
       - name: Save the images
+        # Sets pipefail, so that a failed `docker save` fails the step.
+        shell: bash
         run: |
           docker save mathesar/mathesar:e2e mathesar/mathesar-caddy:e2e mathesar/mathesar-e2e \
             | zstd -T0 -o "$RUNNER_TEMP/e2e-images.tar.zst"
