@@ -38,6 +38,7 @@ Pass arguments to a suite after `--`: `.agents/bin/check python-tests -- -k test
 Hold everything you write here (code, SQL, tests, docs) to the standard of a maintainer of this project: someone who will read, review and maintain it for years. Judge it by its quality, its readability and its cost to maintain in the long term, not only by whether it works.
 
 - In this project that means the smallest change that fits the existing design. Reuse what exists. Add no abstraction, option or guard that the task does not need.
+- Code comments do more harm than good. Add one only for what the code cannot tell a reader. The reason for a change goes in the commit message and the PR description.
 - Before you write code, read the table "What gets a PR sent back or closed" in `.agents/docs/00-general/workflow.md`. For backend Python also read "What reviewers ask for" in `.agents/docs/02-backend/rpc.md`, and for the front end the section of that name in `.agents/docs/03-frontend/components.md`.
 - Apply the standard inside the task. When it calls for a change outside the task, such as a refactor, a rename or a fix in nearby code, do not make it. Name it in your report to the person. When the task itself needs a change outside it, such as a `.gitignore` entry, a lint exception or shared configuration, ask the person first and give them the options.
 - This is a standard for your work. It gives you none of a maintainer's rights. The rules under "Git and GitHub" below apply to you as written, whoever you work for.
