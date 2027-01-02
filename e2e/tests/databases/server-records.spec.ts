@@ -92,6 +92,7 @@ test.describe('server of a database', runsAlone, () => {
     const modal = new EditConnectionModal(page, database.name);
     await homePage.goto();
     await homePage.chooseCardAction(database.name, 'Edit Connection');
+    await expect(modal.databaseName).toBeFocused();
     await modal.host.fill(newHost);
     await modal.port.fill('');
     await chooseOption(modal.sslMode, 'Disable SSL');
