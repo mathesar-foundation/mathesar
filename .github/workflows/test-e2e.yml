@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  COMPOSE: docker compose -f docker-compose.yml -f e2e/docker-compose.yml
+
 jobs:
 
   # The tests are needed when a change can affect the built product, which is
@@ -66,22 +69,48 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
 
-  e2e_tests:
-    name: Run end-to-end tests
+  e2e_build:
+    name: Build images for end-to-end tests
     runs-on: ubuntu-latest
     needs: e2e_tests_required
     if: needs.e2e_tests_required.outputs.tests_should_run == 'true'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the images
+        run: $COMPOSE --profile e2e build
+      - name: Save the images
+        # Sets pipefail, so that a failed `docker save` fails the step.
+        shell: bash
+        run: |
+          docker save mathesar/mathesar:e2e mathesar/mathesar-caddy:e2e mathesar/mathesar-e2e \
+            | zstd -T0 -o "$RUNNER_TEMP/e2e-images.tar.zst"
+      - name: Upload the images
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-images
+          path: ${{ runner.temp }}/e2e-images.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  e2e_tests:
+    name: Run end-to-end tests
+    runs-on: ubuntu-latest
+    needs: e2e_build
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    env:
-      COMPOSE: docker compose -f docker-compose.yml -f e2e/docker-compose.yml
     steps:
       - uses: actions/checkout@v4
-      - name: Build the images
-        run: $COMPOSE --profile e2e build
+      - name: Download the images
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-images
+          path: ${{ runner.temp }}
+      - name: Load the images
+        run: zstd -dc "$RUNNER_TEMP/e2e-images.tar.zst" | docker load
       - name: Run the tests
         run: $COMPOSE run --rm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
