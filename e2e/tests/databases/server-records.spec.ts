@@ -92,6 +92,9 @@ test.describe('server of a database', runsAlone, () => {
     const modal = new EditConnectionModal(page, database.name);
     await homePage.goto();
     await homePage.chooseCardAction(database.name, 'Edit Connection');
+    // The modal moves the focus to its first field a moment after it opens.
+    // Text filled in before that lands in that field.
+    await expect(modal.databaseName).toBeFocused();
     await modal.host.fill(newHost);
     await modal.port.fill('');
     await chooseOption(modal.sslMode, 'Disable SSL');
